@@ -42,19 +42,26 @@ def test_dashboard(app, isolated_database, monkeypatch):
     with psycopg.connect(isolated_database) as db:
         cur = db.cursor()
         cur.execute("""insert into nba.games(game_id,season,game_date,home_team_id,visitor_team_id)
-            values(1,2026,%s,1,2)""", (stamp.date(),))
+            values(1,2026,%s,1,2),(2,2026,%s,3,4)""", (stamp.date(),stamp.date()))
         cur.execute("""insert into nba.game_state_log(game_id,scheduled_tip_utc,status_state,
-            first_seen_at,last_seen_at) values(1,%s,'scheduled',%s,%s)""", (tip,stamp,stamp))
-        legs = [dict(player_id=i, name=f"Player {i}", game=1, market="points", side="Over",
+            first_seen_at,last_seen_at) values(1,%s,'scheduled',%s,%s),(2,%s,'scheduled',%s,%s)""",
+            (tip,stamp,stamp,tip,stamp,stamp))
+        legs = [dict(player_id=i, name=f"Player {i}", game=1 if i<4 else 2, market="points", side="Over",
                      line=10, decimal=1.5, chance=.7, ev=.05, odds=-200, tip=tip.isoformat(),
                      trend=dict(games=10,hits=2,average=8,label="cold"), cautions=["cold_last_10"],
-                     confirmed=stamp.isoformat()) for i in range(1,4)]
+                     confirmed=stamp.isoformat()) for i in range(1,5)]
         monkeypatch.setattr(store, "snapshot", lambda *a: (legs,legs,{},{}))
         store.run(cur,stamp.date(),stamp,False)
     login(app)
     assert not app.error
-    assert sum("Last 10: over 2 of 10" in c.value for c in app.caption) == 3
+    assert sum("Last 10: over 2 of 10" in c.value for c in app.caption) == 4
     assert any("Cold" in c.value for c in app.markdown)
+    assert sum("Best in game" in c.value for c in app.markdown) == 2
+    assert len(app.checkbox) == 2
+    for box in app.checkbox:
+        box.check()
+    app.run()
+    assert any("2 legs · about +125" in c.value for c in app.markdown)
     for page in ("Parlays","Injuries","Players","Results","Status"):
         app.radio[0].set_value(page).run()
         assert not app.error and not app.exception, page

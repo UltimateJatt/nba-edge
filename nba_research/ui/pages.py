@@ -7,6 +7,7 @@ import streamlit as st
 from werkzeug.exceptions import BadRequest, Conflict
 
 from ..web import data
+from ..picks import rules
 from ..picks.store import ET
 from .db import read, transaction, search
 
@@ -43,9 +44,11 @@ def words(value):
     return re.sub(r"^(official|bdl) ", "now ", value.replace("_", " "))
 
 
-def pick(p, key):
+def pick(p, key, top=False):
     st.divider()
-    if st.button(p["name"], key=f"{key}-{p['player_id']}", type="tertiary"):
+    if top:
+        st.badge("Best in game", icon=":material/star:", color="orange")
+    if st.button(p["name"], key=f"{key}-{p['player_id']}-{p['market']}", type="tertiary"):
         panel(p["player_id"])
     need = f"{math.floor(p['line'])+1}+" if p["side"] == "Over" else f"{math.ceil(p['line'])-1} or fewer"
     st.markdown(f"**{p['odds']:+}** · {line(p)} · needs {need}")
@@ -80,8 +83,10 @@ def tonight():
             st.write(f"**{label}:** {p['name']} · {line(p)} {old}{p['odds']:+} {reasons}")
     if not d["games"]:
         st.info("No games saved for this date.")
+    top = rules.best(d["picks"])
+    builder(d["games"], top)
     for g in d["games"]:
-        picks = [p for p in d["picks"] if p["game"] == g["game"]]
+        picks = sorted((p for p in d["picks"] if p["game"] == g["game"]), key=rules.rank)
         with st.container(border=True):
             state = "Postponed" if g["postponed"] else "Started" if g["started"] else (
                 "1 pick" if len(picks) == 1 else f"{len(picks)} picks")
@@ -90,7 +95,34 @@ def tonight():
             if not picks or not g["available"]:
                 st.write(g["reason"])
             for p in picks:
-                pick(p, g["game"])
+                pick(p, g["game"], p is top.get(g["game"]))
+
+
+def combine(legs):
+    """Combined price and estimated chance of a parlay, treating games as independent."""
+    d = math.prod(rules.decimal(p["odds"]) for p in legs)
+    return round(rules.american(d)), math.prod(p["chance"] for p in legs)
+
+
+def builder(games, top):
+    open_games = [g for g in games if g["game"] in top and g["available"]
+                  and not g["started"] and not g["postponed"]]
+    if not open_games:
+        return
+    with st.container(border=True):
+        st.subheader("Best pick in each game")
+        st.caption("Tick the legs you want in a multi-game parlay.")
+        legs = []
+        for g in open_games:
+            p = top[g["game"]]
+            label = f"{p['name']} · {line(p)} · {p['odds']:+} · {pct(p['chance'])}"
+            if st.checkbox(label, key=f"best-{g['game']}", help=g["matchup"]):
+                legs.append(p)
+        if len(legs) >= 2:
+            odds, chance = combine(legs)
+            st.markdown(f"**{len(legs)} legs · about {odds:+} · estimated chance {pct(chance)}**")
+            st.caption("Estimate only. Check the price in FanDuel. Under your rules, "
+                       "parlays are tracking only unless a boost quote is GOOD.")
 
 
 def finish(message):

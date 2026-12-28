@@ -169,11 +169,16 @@ def ticket(kind,legs,stake,percent=0,quote=None):
                 status="unquoted" if kind=="boost" else "ready",label="unproven",cautions=[])
 
 
-def parlays(picks):
-    best = {}
+def best(picks):
+    # The top-ranked pick in each game: the legs to carry into a multi-game parlay.
+    top = {}
     for p in sorted(picks,key=rank):
-        best.setdefault(p["game"],p)
-    rows = list(best.values())
+        top.setdefault(p["game"],p)
+    return top
+
+
+def parlays(picks):
+    rows = list(best(picks).values())
     result = []
     for n,stake in enumerate(CONFIG["stakes"],3):
         if len(rows)>=n:

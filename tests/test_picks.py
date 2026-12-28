@@ -205,3 +205,12 @@ def test_price_breaks_near_ties():
     p = legs(1)[0]
     assert sorted([dict(p,chance=.702,ev=-.08),dict(p,chance=.698,ev=-.02)],key=r.rank)[0]["ev"]==-.02
     assert sorted([dict(p,chance=.72,ev=-.08),dict(p,chance=.70,ev=-.02)],key=r.rank)[0]["chance"]==.72
+
+
+def test_best_pick_per_game():
+    a = dict(game=1,player_id=1,market="points",line=10,side="Over",chance=.66,ev=.01)
+    b = dict(a,player_id=2,chance=.69)
+    c = dict(a,player_id=3,game=2,chance=.62)
+    top = r.best([a,b,c])
+    assert top[1] is b and top[2] is c
+    assert [t["legs"] for t in r.parlays([])] == []
