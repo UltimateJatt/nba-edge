@@ -125,3 +125,13 @@ def test_force_skips_unplayed_slates():
     h = History(pending={tip.date(): tip, (tip-timedelta(days=1)).date(): tip-timedelta(days=1)})
     _, days = decide(now,[tip],h,force=True)
     assert days==[(tip-timedelta(days=1)).date()]
+
+
+def test_afternoon_refresh_does_not_replace_pre_tip_refresh():
+    from datetime import datetime, timedelta
+    from nba_research.auto import History, decide, ET
+    tip = datetime(2026,12,28,19,30,tzinfo=ET)
+    afternoon = History(picks=(tip-timedelta(hours=4,minutes=25),))
+    assert "pick" in decide(tip-timedelta(minutes=60),[tip],afternoon)[0]
+    done = History(picks=(tip-timedelta(minutes=70),))
+    assert "pick" not in decide(tip-timedelta(minutes=40),[tip,tip+timedelta(minutes=30)],done)[0]

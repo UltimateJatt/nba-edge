@@ -35,7 +35,9 @@ def decide(now, tips, history, force=False):
         first = min(tips)
         for tip in future:
             if force or (20*MIN <= tip-now <= 75*MIN and (
-                    not last or
+                    # First group: refresh unless one already ran inside its window
+                    # (an afternoon or forced refresh doesn't count).
+                    (tip-first < 90*MIN and (not last or last < first-75*MIN)) or
                     (tip-first >= 90*MIN and (not last or now-last >= 60*MIN)))):
                 actions.append("pick")
                 break
