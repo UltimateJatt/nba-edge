@@ -1,0 +1,38 @@
+name: NBA Edge
+on:
+  workflow_dispatch:
+    inputs:
+      task:
+        type: choice
+        default: auto
+        options: [auto, grade, collect]
+      force:
+        type: boolean
+        default: false
+  schedule:
+    - cron: '12 14,21,23 * * *'
+permissions:
+  contents: read
+concurrency: nba
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: requirements-jobs.txt
+      - run: python -m pip install -r requirements-jobs.txt
+      - run: python -m nba_research.cli auto --trigger "$SOURCE" --task "$TASK" $FORCE
+        env:
+          SOURCE: ${{ github.event_name == 'schedule' && 'cron' || 'github' }}
+          TASK: ${{ inputs.task || 'auto' }}
+          FORCE: ${{ inputs.force && '--force' || '' }}
+          BALLDONTLIE_API_KEY: ${{ secrets.BALLDONTLIE_API_KEY }}
+          ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          ODDS_API_RESERVE: ${{ secrets.ODDS_API_RESERVE }}
+          ODDS_API_MAX_PER_RUN: ${{ secrets.ODDS_API_MAX_PER_RUN }}

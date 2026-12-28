@@ -1,0 +1,12 @@
+requests>=2.32
+psycopg[binary]>=3.2
+tzdata>=2024.1
+pdfplumber>=0.11
+numpy>=2.3
+pandas>=2.3
+scikit-learn>=1.10
+pyarrow>=21
+
+flask
+waitress
+streamlit

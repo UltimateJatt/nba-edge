@@ -1,0 +1,25 @@
+# Secrets
+.env
+.env.*
+!.env.example
+.streamlit/secrets.toml
+
+# Provider data (licensing: keep raw responses out of source control)
+audit/samples/
+data/raw/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+
+# Local model data and reports
+data/
+web/node_modules/
+web/dist/
+
+# Local Claude settings
+.claude/settings.local.json
+audit/probe_summary.json
