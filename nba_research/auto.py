@@ -44,7 +44,7 @@ def decide(now, tips, history, force=False):
         actions.append("collect")
     for day, tip in history.pending.items():
         ready = tip.astimezone(UTC)+180*MIN if tip else None
-        if force or (ready and now >= ready and (not history.graded or history.graded < ready)) or (
+        if (force and (not ready or now >= ready)) or (ready and now >= ready and (not history.graded or history.graded < ready)) or (
                 day < local.date() and now >= morning and (not ready or now >= ready)
                 and (not history.graded or history.graded < morning)):
             days.append(day)

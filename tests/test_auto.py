@@ -115,3 +115,13 @@ def test_stats_follow_the_slates_being_graded():
     assert list(days("stats-update",[date(2026,12,28),date(2026,12,20)],now))==[date(2026,12,20),date(2026,12,28)]
     assert len(list(days("stats-update",None,now)))==3
     assert len(list(days("stats-update",SimpleNamespace(),now)))==3
+
+
+def test_force_skips_unplayed_slates():
+    from datetime import datetime, timedelta
+    from nba_research.auto import History, decide, ET
+    tip = datetime(2026,12,28,19,30,tzinfo=ET)
+    now = tip-timedelta(hours=5)
+    h = History(pending={tip.date(): tip, (tip-timedelta(days=1)).date(): tip-timedelta(days=1)})
+    _, days = decide(now,[tip],h,force=True)
+    assert days==[(tip-timedelta(days=1)).date()]
