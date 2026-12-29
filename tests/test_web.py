@@ -115,6 +115,11 @@ def test_night(isolated_database,monkeypatch):
         assert result["paper"]["3-leg"]["staked"]==5
         assert result["paper"]["3-leg"]["profit"]==6.25
         assert result["picks"]["n"]==2
+        groups = {g["title"]:{r["label"]:r for r in g["rows"]} for g in result["groups"]}
+        assert groups["Bet type"]["Points"]["n"]==2 and groups["Bet type"]["Points"]["units"]==1
+        assert groups["Odds range"]["-200 to -249"]["wins"]==2
+        assert groups["Best in game"]["Best in game"]["n"]==2
+        assert list(groups["Last 10 record"])==["Fewer than 10 games"]
         assert c.delete("/api/bets/1",headers=ORIGIN,json={}).status_code==200
         assert c.get("/api/results").json["real"]["staked"]==3
         assert cur.execute("select count(*) from nba.bets").fetchone()==(2,)
@@ -179,3 +184,12 @@ def test_no_prices_keeps_previous_picks(isolated_database):
             break
         sleep(.02)
     assert state["state"]=="failed" and "Kept the previous picks" in state["message"]
+
+
+def test_result_groups():
+    from nba_research.web import data
+    assert [data.band(x) for x in (-120,-150,-199,-200,-299,-300,-450)]==[
+        "-149 or longer","-150 to -199","-150 to -199","-200 to -249","-250 to -299","-300 or shorter","-300 or shorter"]
+    assert [data.trend(dict(games=10,hits=h)) for h in (10,7,5,3,0)]==data.TRENDS[:5]
+    assert data.trend(None)==data.TRENDS[-1]
+    assert [data.chance(c) for c in (.70,.695,.66,.60,.55)]==[*data.CHANCES[:1],*data.CHANCES]

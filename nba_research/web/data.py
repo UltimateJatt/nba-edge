@@ -149,11 +149,13 @@ def results(cur):
                 and not replay and as_of<%s order by as_of desc,id desc limit 1""",(day,tip)).fetchone()
         return cutoffs[day,tip]==(rid,)
     picks = []
+    settled = []
     for rid,day,p,r in cur.execute("""select run_id,slate_date,detail,result from nba.picks p
             join nba.pick_runs a on a.id=run_id join nba.pick_results b on b.pick_id=p.id
             where displayed and not replay and result in ('win','loss')""").fetchall():
         if current(day,[p],rid):
             picks.append((r=="win",p["chance"]))
+            settled.append((rid,day,p,r=="win"))
     paper = defaultdict(list)
     counted = set()
     for rid,day,d,r,n,s,k in cur.execute("""select run_id,slate_date,detail,result,net,stake,kind
@@ -166,7 +168,85 @@ def results(cur):
     return dict(real=summary(real),bets=bets,paper={k:summary(v) for k,v in paper.items()},
                 picks=dict(n=len(picks),few=len(picks)<100,
                     hit=mean(x for x,y in picks) if picks else None,
-                    chance=mean(y for x,y in picks) if picks else None))
+                    chance=mean(y for x,y in picks) if picks else None),
+                groups=breakdown(cur,settled))
+
+
+NAMES = {"points":"Points","rebounds":"Rebounds","assists":"Assists",
+         "points_rebounds_assists":"Points + rebounds + assists","points_rebounds":"Points + rebounds",
+         "points_assists":"Points + assists","rebounds_assists":"Rebounds + assists"}
+BANDS = [(-150,"-149 or longer"),(-200,"-150 to -199"),
+         (-250,"-200 to -249"),(-300,"-250 to -299"),(None,"-300 or shorter")]
+TRENDS = ["9-10 of 10 (hot)","7-8 of 10","5-6 of 10","3-4 of 10","0-2 of 10 (cold)","Fewer than 10 games"]
+CHANCES = ["70% or more","65% to 69%","60% to 64%","Under 60%"]
+
+
+def band(odds):
+    if odds>-150:
+        return "-149 or longer"
+    for edge,label in BANDS[1:-1]:
+        if odds>edge:
+            return label
+    return BANDS[-1][1]
+
+
+def trend(t):
+    if not t or t["games"]<rules.CONFIG["trend"]:
+        return TRENDS[-1]
+    h = t["hits"]
+    return TRENDS[0] if h>=9 else TRENDS[1] if h>=7 else TRENDS[2] if h>=5 else TRENDS[3] if h>=3 else TRENDS[4]
+
+
+def chance(c):
+    return CHANCES[0] if c>=.695 else CHANCES[1] if c>=.645 else CHANCES[2] if c>=.595 else CHANCES[3]
+
+
+def histories(cur,pairs):
+    # Last-10 box scores before each slate, for picks saved before the record was stored.
+    if not pairs:
+        return {}
+    ids,days = zip(*pairs)
+    return {(pid,day):recent for pid,day,recent in cur.execute("""select x.pid,x.day,
+        coalesce(jsonb_agg(b.stats order by b.game_date desc,b.game_id desc) filter (where b.stats is not null),'[]')
+        from unnest(%s::bigint[],%s::date[]) x(pid,day) left join lateral (
+          select g.game_date,s.game_id,s.stats from nba.box_stats s join nba.games g using(game_id)
+          where s.player_id=x.pid and s.minutes>0 and g.game_date<x.day
+          order by g.game_date desc,s.game_id desc limit %s) b on true
+        group by x.pid,x.day""",(list(ids),list(days),rules.CONFIG["trend"]))}
+
+
+def breakdown(cur,settled):
+    """Settled picks split by bet type, side, price, estimated chance, last-10 record and best in game."""
+    tops = {}
+    for rid in {rid for rid,*_ in settled}:
+        shown = [d for d, in cur.execute("select detail from nba.picks where run_id=%s and displayed",(rid,))]
+        tops[rid] = {rules.key(p) for p in rules.best(shown).values()}
+    missing = {(p["player_id"],day) for rid,day,p,w in settled if "trend" not in p}
+    recent = histories(cur,sorted(missing))
+    groups = {k:defaultdict(list) for k in ("Bet type","Over or under","Odds range",
+              "Estimated chance","Last 10 record","Best in game")}
+    for rid,day,p,win in settled:
+        t = p["trend"] if "trend" in p else rules.record(
+            dict(recent=recent.get((p["player_id"],day))),p["market"],p["line"],p["side"])
+        row = (win,p["chance"],rules.decimal(p["odds"])-1 if win else -1)
+        groups["Bet type"][NAMES.get(p["market"],p["market"])].append(row)
+        groups["Over or under"][p["side"]].append(row)
+        groups["Odds range"][band(p["odds"])].append(row)
+        groups["Estimated chance"][chance(p["chance"])].append(row)
+        groups["Last 10 record"][trend(t)].append(row)
+        groups["Best in game"]["Best in game" if rules.key(p) in tops[rid] else "Other picks"].append(row)
+    order = {"Bet type":list(NAMES.values()),"Over or under":["Over","Under"],
+             "Odds range":["-149 or longer",*(b for e,b in BANDS[1:])],
+             "Estimated chance":CHANCES,"Last 10 record":TRENDS,"Best in game":["Best in game","Other picks"]}
+    result = []
+    for title,rows in groups.items():
+        known = order[title]
+        labels = [k for k in known if k in rows]+sorted(k for k in rows if k not in known)
+        result.append(dict(title=title,rows=[dict(label=k,n=len(rows[k]),
+            wins=sum(w for w,c,u in rows[k]),hit=mean(w for w,c,u in rows[k]),
+            chance=mean(c for w,c,u in rows[k]),units=sum(u for w,c,u in rows[k]),
+            few=len(rows[k])<30) for k in labels]))
+    return result
 
 
 def injuries(cur,day,now):

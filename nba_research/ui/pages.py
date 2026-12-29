@@ -332,6 +332,15 @@ def results():
     p = d["picks"]
     st.write(f"{p['n']} settled picks" + (" · too few to judge" if p["few"] else ""))
     st.write(f"Hit rate {pct(p['hit'])} · Average predicted {pct(p['chance'])}")
+    if d["groups"] and p["n"]:
+        st.caption("Profit is per $1 on each pick as a single bet. Groups under 30 picks are too few to judge.")
+    for g in d["groups"]:
+        with st.expander(g["title"]):
+            st.dataframe([{"Group": r["label"], "Picks": r["n"], "Won": r["wins"],
+                           "Hit rate": pct(r["hit"]), "Predicted": pct(r["chance"]),
+                           "Profit per $1": f"{r['units']:+.2f}",
+                           "Note": "Too few" if r["few"] else ""} for r in g["rows"]],
+                         hide_index=True)
 
 
 def status():
