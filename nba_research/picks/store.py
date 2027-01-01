@@ -47,13 +47,16 @@ def prices(cur,gid,t, stamps=None):
 
 def roster(cur,game,season,day,t):
     params = dict(t=t,teams=[game["home"],game["away"]],season=season,
-                  day=min(day,t.astimezone(ET).date()),n=C["games"])
+                  day=min(day,t.astimezone(ET).date()),n=C["games"],
+                  window=max(C["games"],C["swing"]))
     rows = cur.execute("""select player_id,team_id,concat_ws(' ',first_name,last_name),
-        count(minutes),avg(minutes),avg(pts),
-        coalesce(jsonb_agg(b.stats order by b.game_date desc,b.game_id desc) filter (where b.stats is not null),'[]')
+        count(minutes) filter (where rn<=%(n)s),avg(minutes) filter (where rn<=%(n)s),avg(pts) filter (where rn<=%(n)s),
+        coalesce(jsonb_agg(b.stats||jsonb_build_object('minutes',b.minutes) order by b.game_date desc,b.game_id desc)
+          filter (where b.stats is not null),'[]')
         from nba.player_team_log r left join nba.players using(player_id)
         left join lateral (
-          select game_id,game_date,minutes,stats,(stats->>'pts')::numeric pts from (
+          select game_id,game_date,minutes,stats,(stats->>'pts')::numeric pts,
+            row_number() over (order by game_date desc,game_id desc) rn from (
             select game_id,player_id,minutes,stats from nba.box_stats where observed_at<=%(t)s
             union all
             select game_id,player_id,minutes,stats from nba.box_history
@@ -61,7 +64,7 @@ def roster(cur,game,season,day,t):
           ) history join nba.games using(game_id)
           where player_id=r.player_id and minutes>0 and game_date<%(day)s
             and season between %(season)s-1 and %(season)s
-          order by game_date desc,game_id desc limit %(n)s
+          order by game_date desc,game_id desc limit %(window)s
         ) b on true where team_id=any(%(teams)s) and """+OPEN+"""
         group by player_id,team_id,first_name,last_name""",params).fetchall()
     players = {}

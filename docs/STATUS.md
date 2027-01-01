@@ -87,3 +87,27 @@ Added after the factor backtest (`data/reports/factors.md`).
 - **Ranking:** chance is rounded to the nearest point, then the better estimated return wins. When two legs have about the same chance, the one where FanDuel's price is closest to the other books ranks first.
 - Boost ranking is unchanged.
 - **Checks:** 131 tests pass. A replay of Dec 22 at 6:52 PM ET (rolled back) gave 9 picks. Of 97 legs in the pool, 1 was Cold (Barrett over 19.5 points, now 65.7%) and 9 were Hot.
+
+## Robustness backtest (2026-12-31)
+Brief docs/ROBUST_BRIEF.md; Codex code data/robust/robust.py; report data/reports/robust.md (+csv). Data copied
+read-only from Supabase into data/robust/ (box scores to Dec 30; fresh holdout = all books' props 60 min before tip,
+Dec 16-29, never used before). Ideas from a projection-style checklist: volume vs shooting spikes, minutes stability,
+stat volatility (CV) and cushion, foul rate, offensive-rebound share, pace, stage-2 projection disagreement,
+blowout by side and market, market calibration, unders.
+- Codex judged most ideas on the app-like main-line band (402 / 304 / 23 rows): far too small. Its three "Held up"
+  calls (CV B/C, low cushion) rest on 4-8 fresh rows and are rejected.
+- On all main overs (54k / 24k / 5k) every bucket sits within about 1 pt of the overall gap (-1.2 / -1.0 / -2.4).
+  No log-loss gain that holds in both holdouts. Market: rebounds and P+R no worse than other markets historically;
+  fresh rebounds -6.6 and R+A -5.9 (two weeks only, matches the live Results tab).
+- Alternates (620 / 913 / 2,166): app chance is calibrated (fresh +1.9 [0.6, 3.4]). Only lead: low-volatility
+  players (CV bucket A) +4.4 / +6.8 / +2.1 [-0.9, 5.9]; not seen on main lines. Watch, don't apply.
+- Unders in the app band: +1.1 / +4.8 / -5.6. Not stable. Usage %, potential assists, rebound chances: too little history.
+Decision pending with the user. Recommendation: no rule changes; optionally label and track volatility forward.
+
+## Steady / Swingy labels (2027-01-01, user decision)
+Display and tracking only; chance and ranking unchanged (replay of run 36 gives the same 12 picks).
+- Each pick carries `swing`: cv = std/mean of the market stat over the last 15 played games, fouls per 36 over the
+  same games, minutes_sd over the last 10. Steady = cv <= .38, Swingy = cv > .50 (alternate-line edges from the
+  robustness backtest). Fewer than 15 games: no cv or label.
+- Results adds three groups: Steady or swingy, Fouls per 36 minutes, Minutes steadiness. Older picks are filled in
+  from box scores before their slate. Review after a month or two of picks before making any of it a rule.

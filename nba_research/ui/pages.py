@@ -57,6 +57,10 @@ def pick(p, key, top=False):
         st.caption(f"Last {t['games']}: {p['side'].lower()} {t['hits']} of {t['games']} (avg {t['average']})")
         if label := t.get("label"):
             st.badge(label.title(), color="red" if label == "cold" else "green")
+    if (v := p.get("swing")) and v.get("cv") is not None:
+        st.caption(f"Last 15: game-to-game swing {v['cv']:.0%}")
+        if label := v.get("label"):
+            st.badge(label.title(), color="blue" if label == "steady" else "violet")
     if p.get("cautions"):
         st.caption(" · ".join(CAUTIONS.get(x, words(x)) for x in p["cautions"]))
 

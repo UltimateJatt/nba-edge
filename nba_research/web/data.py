@@ -181,6 +181,27 @@ TRENDS = ["9-10 of 10 (hot)","7-8 of 10","5-6 of 10","3-4 of 10","0-2 of 10 (col
 CHANCES = ["70% or more","65% to 69%","60% to 64%","Under 60%"]
 
 
+STEADY = ["Steady","In between","Swingy","Fewer than 15 games"]
+FOULS = ["Under 2.4","2.4 to 3.1","Over 3.1","Fewer than 15 games"]
+MINUTES = ["Steady (spread 4 min or less)","4 to 5.3 min","Up and down (over 5.3 min)","Fewer than 10 games"]
+
+
+def steadiness(v):
+    if not v or v.get("cv") is None:
+        return STEADY[-1]
+    return {"steady":STEADY[0],"swingy":STEADY[2]}.get(v.get("label"),STEADY[1])
+
+
+def fouls(v):
+    f = (v or {}).get("fouls")
+    return FOULS[-1] if f is None else FOULS[0] if f<2.4 else FOULS[1] if f<=3.1 else FOULS[2]
+
+
+def minutes(v):
+    m = (v or {}).get("minutes_sd")
+    return MINUTES[-1] if m is None else MINUTES[0] if m<=4 else MINUTES[1] if m<=5.3 else MINUTES[2]
+
+
 def band(odds):
     if odds>-150:
         return "-149 or longer"
@@ -207,12 +228,13 @@ def histories(cur,pairs):
         return {}
     ids,days = zip(*pairs)
     return {(pid,day):recent for pid,day,recent in cur.execute("""select x.pid,x.day,
-        coalesce(jsonb_agg(b.stats order by b.game_date desc,b.game_id desc) filter (where b.stats is not null),'[]')
+        coalesce(jsonb_agg(b.stats||jsonb_build_object('minutes',b.minutes) order by b.game_date desc,b.game_id desc)
+          filter (where b.stats is not null),'[]')
         from unnest(%s::bigint[],%s::date[]) x(pid,day) left join lateral (
-          select g.game_date,s.game_id,s.stats from nba.box_stats s join nba.games g using(game_id)
+          select g.game_date,s.game_id,s.stats,s.minutes from nba.box_stats s join nba.games g using(game_id)
           where s.player_id=x.pid and s.minutes>0 and g.game_date<x.day
           order by g.game_date desc,s.game_id desc limit %s) b on true
-        group by x.pid,x.day""",(list(ids),list(days),rules.CONFIG["trend"]))}
+        group by x.pid,x.day""",(list(ids),list(days),max(rules.CONFIG["trend"],rules.CONFIG["swing"])))}
 
 
 def breakdown(cur,settled):
@@ -221,13 +243,15 @@ def breakdown(cur,settled):
     for rid in {rid for rid,*_ in settled}:
         shown = [d for d, in cur.execute("select detail from nba.picks where run_id=%s and displayed",(rid,))]
         tops[rid] = {rules.key(p) for p in rules.best(shown).values()}
-    missing = {(p["player_id"],day) for rid,day,p,w in settled if "trend" not in p}
+    missing = {(p["player_id"],day) for rid,day,p,w in settled if "trend" not in p or "swing" not in p}
     recent = histories(cur,sorted(missing))
     groups = {k:defaultdict(list) for k in ("Bet type","Over or under","Odds range",
-              "Estimated chance","Last 10 record","Best in game")}
+              "Estimated chance","Last 10 record","Best in game","Steady or swingy",
+              "Fouls per 36 minutes","Minutes steadiness")}
     for rid,day,p,win in settled:
-        t = p["trend"] if "trend" in p else rules.record(
-            dict(recent=recent.get((p["player_id"],day))),p["market"],p["line"],p["side"])
+        past = dict(recent=recent.get((p["player_id"],day)))
+        t = p["trend"] if "trend" in p else rules.record(past,p["market"],p["line"],p["side"])
+        v = p["swing"] if "swing" in p else rules.swing(past,p["market"])
         row = (win,p["chance"],rules.decimal(p["odds"])-1 if win else -1)
         groups["Bet type"][NAMES.get(p["market"],p["market"])].append(row)
         groups["Over or under"][p["side"]].append(row)
@@ -235,9 +259,13 @@ def breakdown(cur,settled):
         groups["Estimated chance"][chance(p["chance"])].append(row)
         groups["Last 10 record"][trend(t)].append(row)
         groups["Best in game"]["Best in game" if rules.key(p) in tops[rid] else "Other picks"].append(row)
+        groups["Steady or swingy"][steadiness(v)].append(row)
+        groups["Fouls per 36 minutes"][fouls(v)].append(row)
+        groups["Minutes steadiness"][minutes(v)].append(row)
     order = {"Bet type":list(NAMES.values()),"Over or under":["Over","Under"],
              "Odds range":["-149 or longer",*(b for e,b in BANDS[1:])],
-             "Estimated chance":CHANCES,"Last 10 record":TRENDS,"Best in game":["Best in game","Other picks"]}
+             "Estimated chance":CHANCES,"Last 10 record":TRENDS,"Best in game":["Best in game","Other picks"],
+             "Steady or swingy":STEADY,"Fouls per 36 minutes":FOULS,"Minutes steadiness":MINUTES}
     result = []
     for title,rows in groups.items():
         known = order[title]

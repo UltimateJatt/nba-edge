@@ -214,3 +214,15 @@ def test_best_pick_per_game():
     top = r.best([a,b,c])
     assert top[1] is b and top[2] is c
     assert [t["legs"] for t in r.parlays([])] == []
+
+
+def test_swing_labels():
+    steady = [dict(pts=20,reb=5,ast=5,pf=2,minutes=30) for _ in range(15)]
+    v = r.swing(dict(recent=steady),"points")
+    assert v["label"]=="steady" and v["cv"]==0 and v["minutes_sd"]==0 and v["fouls"]==2.4
+    wild = [dict(pts=p,minutes=m) for p,m in zip([2,30]*8,[20,36]*8)][:15]
+    v = r.swing(dict(recent=wild),"points")
+    assert v["label"]=="swingy" and v["minutes_sd"]>5.3
+    v = r.swing(dict(recent=steady[:12]),"points")
+    assert v=={"minutes_sd":0}
+    assert r.swing(dict(recent=steady[:5]),"points") is None

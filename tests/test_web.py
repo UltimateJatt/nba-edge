@@ -120,6 +120,8 @@ def test_night(isolated_database,monkeypatch):
         assert groups["Odds range"]["-200 to -249"]["wins"]==2
         assert groups["Best in game"]["Best in game"]["n"]==2
         assert list(groups["Last 10 record"])==["Fewer than 10 games"]
+        assert list(groups["Steady or swingy"])==["Fewer than 15 games"]
+        assert list(groups["Minutes steadiness"])==["Fewer than 10 games"]
         assert c.delete("/api/bets/1",headers=ORIGIN,json={}).status_code==200
         assert c.get("/api/results").json["real"]["staked"]==3
         assert cur.execute("select count(*) from nba.bets").fetchone()==(2,)

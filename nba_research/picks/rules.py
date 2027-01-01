@@ -1,11 +1,12 @@
 from collections import Counter, defaultdict
 from math import ceil, exp, log, prod
-from statistics import mean
+from statistics import mean, stdev
 
 CONFIG = dict(version="3.3", chance=.6, freshness=20, books=3, slope=.948, intercept=-.237,
               low=1.3333, high=1.6667, floor=-.12, bar=-.05, games=10, minutes=15, spread=9,
               limit=3, stakes=[5,4,3], lotto=2, target=11, minimum=4, maximum=8,
-              boost=6, cap=20, min_legs=3, trend=10, cold=2, hot=9, cut=.015, step=.01)
+              boost=6, cap=20, min_legs=3, trend=10, cold=2, hot=9, cut=.015, step=.01,
+              swing=15, steady=.38, swingy=.50, minutes_games=10)
 STATS = {"points":"pts", "rebounds":"reb", "assists":"ast"}
 TESTED = {*STATS, "points_rebounds_assists"}
 MARKETS = TESTED | {"points_rebounds","points_assists","rebounds_assists"}
@@ -50,6 +51,31 @@ def record(player, market, line, side):
     return dict(hits=hits, games=len(values), average=round(mean(values),1), label=label)
 
 
+def total(game, market):
+    return sum(float(game.get(STATS[k]) or 0) for k in market.split("_"))
+
+
+def swing(player, market):
+    # How much the stat moves game to game (last 15 played), plus foul rate and minutes steadiness.
+    # Display and tracking only: steady players looked better on alternates, but it is unproven.
+    games = player.get("recent") or []
+    result = {}
+    window = games[:CONFIG["minutes_games"]]
+    if len(window)==CONFIG["minutes_games"]:
+        result["minutes_sd"] = round(stdev(float(g.get("minutes") or 0) for g in window),1)
+    games = games[:CONFIG["swing"]]
+    if len(games)<CONFIG["swing"]:
+        return result or None
+    values = [total(g,market) for g in games]
+    average = mean(values)
+    cv = stdev(values)/average if average else None
+    minutes = sum(float(g.get("minutes") or 0) for g in games)
+    result.update(cv=None if cv is None else round(cv,3),
+                  fouls=round(36*sum(float(g.get("pf") or 0) for g in games)/minutes,2) if minutes else None,
+                  label=None if cv is None else "steady" if cv<=CONFIG["steady"] else "swingy" if cv>CONFIG["swingy"] else None)
+    return result
+
+
 def key(p):
     return tuple(p[k] for k in ("game","player_id","market","line","side"))
 
@@ -84,6 +110,7 @@ def select(game, players, spread, prices):
             d = decimal(odds)
             chance = estimate(books,alt,i)
             trend = record(player,market,line,side) if market in MARKETS else None
+            variation = swing(player,market) if market in MARKETS else None
             if chance is not None and trend and trend["label"]=="cold":
                 chance -= CONFIG["cut"]
             identity = (game["game"],pid,market,line,side)
@@ -132,7 +159,7 @@ def select(game, players, spread, prices):
             target[identity] = dict(game | player, player_id=pid, market=market, line=line,
                 side=side, method="alternate" if alt else "main", odds=odds, decimal=d,
                 chance=chance, ev=chance*d-1, cautions=cautions, label="unproven",
-                spread=spread, books=books, trend=trend)
+                spread=spread, books=books, trend=trend, swing=variation)
     pool = sorted(accepted.values(),key=rank)
     picks = distinct(pool,CONFIG["limit"])
     for p in pool:
