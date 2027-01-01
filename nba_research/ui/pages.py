@@ -345,6 +345,28 @@ def results():
                            "Profit per $1": f"{r['units']:+.2f}",
                            "Note": "Too few" if r["few"] else ""} for r in g["rows"]],
                          hide_index=True)
+    if d["groups"] and p["n"]:
+        combine_groups(d)
+
+
+def combine_groups(d):
+    titles = [g["title"] for g in d["groups"]]
+    with st.container(border=True):
+        st.markdown("**Combine two groups**")
+        left, right = st.columns(2)
+        a = left.selectbox("First group", titles, index=titles.index("Best in game"), key="combo_a")
+        b = right.selectbox("Second group", [t for t in titles if t != a], key="combo_b")
+        rows = data.cross(d["groups"], d["labelled"], a, b)
+        if not rows:
+            st.caption("No settled picks have both labels yet.")
+            return
+        st.dataframe([{a: r["first"], b: r["second"], "Picks": r["n"], "Won": r["wins"],
+                       "Hit rate": pct(r["hit"]), "Predicted": pct(r["chance"]),
+                       "Profit per $1": f"{r['units']:+.2f}",
+                       "Note": "Too few" if r["few"] else ""} for r in rows], hide_index=True)
+        st.caption("When a chosen group needs past games, picks without enough of them are left out. "
+                   "With this many combinations, "
+                   "a few will look very good or very bad by luck alone, so judge only groups of 30 or more.")
 
 
 def status():

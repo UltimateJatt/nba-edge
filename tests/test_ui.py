@@ -94,3 +94,25 @@ def test_missing_automation(app, isolated_database):
     assert app.success[0].value == "Refresh requested."
     app.button[0].click().run()
     assert "10 minutes" in app.warning[0].value
+
+
+def test_combine_groups(app, monkeypatch):
+    from nba_research.web import data
+    groups = [dict(title=t, rows=[dict(label=l, n=1, wins=1, hit=1, chance=.7, units=.5, few=True) for l in ls])
+              for t, ls in (("Bet type", ["Points", "Assists"]), ("Best in game", ["Best in game", "Other picks"]),
+                            ("Steady or swingy", ["Steady", "Swingy"]))]
+    pick = lambda b, s, w: dict(labels={"Bet type": "Points", "Best in game": b, "Steady or swingy": s},
+                                win=w, chance=.7, units=.5 if w else -1)
+    labelled = [pick("Best in game", "Steady", True), pick("Best in game", "Steady", False),
+                pick("Other picks", "Swingy", True)]
+    monkeypatch.setattr(data, "results", lambda cur: dict(real=data.summary([]), bets=[], paper={},
+        picks=dict(n=3, few=True, hit=2/3, chance=.7), groups=groups, labelled=labelled))
+    login(app)
+    app.radio[0].set_value("Results").run()
+    assert not app.exception
+    first, second = app.selectbox
+    assert first.value == "Best in game" and "Best in game" not in second.options
+    second.set_value("Steady or swingy").run()
+    table = app.dataframe[-1].value
+    assert list(table["Steady or swingy"]) == ["Steady", "Swingy"] and list(table["Picks"]) == [2, 1]
+    assert list(table["Hit rate"])[0] == "50.0%"

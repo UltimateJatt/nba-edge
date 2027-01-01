@@ -7,7 +7,7 @@ import pytest
 
 from test_database import isolated_database
 from nba_research import cli, config
-from nba_research.web import create_app
+from nba_research.web import create_app, data
 from nba_research.picks import store,rules
 
 T = datetime(2026,12,16,16,tzinfo=store.ET)
@@ -122,6 +122,9 @@ def test_night(isolated_database,monkeypatch):
         assert list(groups["Last 10 record"])==["Fewer than 10 games"]
         assert list(groups["Steady or swingy"])==["Fewer than 15 games"]
         assert list(groups["Minutes steadiness"])==["Fewer than 10 games"]
+        both = data.cross(result["groups"],result["labelled"],"Best in game","Bet type")
+        assert [(r["first"],r["second"],r["n"]) for r in both]==[("Best in game","Points",2)]
+        assert data.cross(result["groups"],result["labelled"],"Best in game","Last 10 record")==[]
         assert c.delete("/api/bets/1",headers=ORIGIN,json={}).status_code==200
         assert c.get("/api/results").json["real"]["staked"]==3
         assert cur.execute("select count(*) from nba.bets").fetchone()==(2,)
@@ -186,6 +189,17 @@ def test_no_prices_keeps_previous_picks(isolated_database):
             break
         sleep(.02)
     assert state["state"]=="failed" and "Kept the previous picks" in state["message"]
+
+
+def test_cross_groups():
+    from nba_research.web import data
+    groups = [dict(title="A",rows=[dict(label="x"),dict(label="y")]),
+              dict(title="B",rows=[dict(label="p"),dict(label="q"),dict(label="Fewer than 15 games")])]
+    pick = lambda a,b,w: dict(labels=dict(A=a,B=b),win=w,chance=.7,units=.5 if w else -1)
+    rows = data.cross(groups,[pick("y","q",True),pick("x","q",False),pick("x","p",True),
+                              pick("x","q",True),pick("y","Fewer than 15 games",True)],"A","B")
+    assert [(r["first"],r["second"],r["n"],r["wins"]) for r in rows]==[("x","p",1,1),("x","q",2,1),("y","q",1,1)]
+    assert rows[1]["units"]==-.5 and rows[1]["hit"]==.5 and rows[1]["few"]
 
 
 def test_result_groups():

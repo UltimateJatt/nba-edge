@@ -169,7 +169,7 @@ def results(cur):
                 picks=dict(n=len(picks),few=len(picks)<100,
                     hit=mean(x for x,y in picks) if picks else None,
                     chance=mean(y for x,y in picks) if picks else None),
-                groups=breakdown(cur,settled))
+                **dict(zip(("groups","labelled"),breakdown(cur,settled))))
 
 
 NAMES = {"points":"Points","rebounds":"Rebounds","assists":"Assists",
@@ -248,20 +248,19 @@ def breakdown(cur,settled):
     groups = {k:defaultdict(list) for k in ("Bet type","Over or under","Odds range",
               "Estimated chance","Last 10 record","Best in game","Steady or swingy",
               "Fouls per 36 minutes","Minutes steadiness")}
+    labelled = []
     for rid,day,p,win in settled:
         past = dict(recent=recent.get((p["player_id"],day)))
         t = p["trend"] if "trend" in p else rules.record(past,p["market"],p["line"],p["side"])
         v = p["swing"] if "swing" in p else rules.swing(past,p["market"])
         row = (win,p["chance"],rules.decimal(p["odds"])-1 if win else -1)
-        groups["Bet type"][NAMES.get(p["market"],p["market"])].append(row)
-        groups["Over or under"][p["side"]].append(row)
-        groups["Odds range"][band(p["odds"])].append(row)
-        groups["Estimated chance"][chance(p["chance"])].append(row)
-        groups["Last 10 record"][trend(t)].append(row)
-        groups["Best in game"]["Best in game" if rules.key(p) in tops[rid] else "Other picks"].append(row)
-        groups["Steady or swingy"][steadiness(v)].append(row)
-        groups["Fouls per 36 minutes"][fouls(v)].append(row)
-        groups["Minutes steadiness"][minutes(v)].append(row)
+        labels = {"Bet type":NAMES.get(p["market"],p["market"]),"Over or under":p["side"],
+            "Odds range":band(p["odds"]),"Estimated chance":chance(p["chance"]),"Last 10 record":trend(t),
+            "Best in game":"Best in game" if rules.key(p) in tops[rid] else "Other picks",
+            "Steady or swingy":steadiness(v),"Fouls per 36 minutes":fouls(v),"Minutes steadiness":minutes(v)}
+        for k,label in labels.items():
+            groups[k][label].append(row)
+        labelled.append(dict(labels=labels,win=win,chance=p["chance"],units=row[2]))
     order = {"Bet type":list(NAMES.values()),"Over or under":["Over","Under"],
              "Odds range":["-149 or longer",*(b for e,b in BANDS[1:])],
              "Estimated chance":CHANCES,"Last 10 record":TRENDS,"Best in game":["Best in game","Other picks"],
@@ -270,11 +269,25 @@ def breakdown(cur,settled):
     for title,rows in groups.items():
         known = order[title]
         labels = [k for k in known if k in rows]+sorted(k for k in rows if k not in known)
-        result.append(dict(title=title,rows=[dict(label=k,n=len(rows[k]),
-            wins=sum(w for w,c,u in rows[k]),hit=mean(w for w,c,u in rows[k]),
-            chance=mean(c for w,c,u in rows[k]),units=sum(u for w,c,u in rows[k]),
-            few=len(rows[k])<30) for k in labels]))
-    return result
+        result.append(dict(title=title,rows=[stats(k,rows[k]) for k in labels]))
+    return result,labelled
+
+
+def stats(label,rows):
+    return dict(label=label,n=len(rows),wins=sum(w for w,c,u in rows),hit=mean(w for w,c,u in rows),
+        chance=mean(c for w,c,u in rows),units=sum(u for w,c,u in rows),few=len(rows)<30)
+
+
+def cross(groups,labelled,a,b):
+    """Settled picks split by two groups at once, in each group's display order."""
+    order = {g["title"]:[r["label"] for r in g["rows"]] for g in groups}
+    cells = defaultdict(list)
+    for p in labelled:
+        x,y = p["labels"][a],p["labels"][b]
+        if not (x.startswith("Fewer than") or y.startswith("Fewer than")):
+            cells[x,y].append((p["win"],p["chance"],p["units"]))
+    keys = sorted(cells,key=lambda k:(order[a].index(k[0]),order[b].index(k[1])))
+    return [dict(stats(y,cells[x,y]),first=x,second=y) for x,y in keys]
 
 
 def injuries(cur,day,now):
